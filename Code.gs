@@ -206,7 +206,6 @@ function loginUser(initialName, employeeNo) {
   if ((cleanInitialInput === "admin" && isPassAdmin) || (cleanInitialInput === "aaf2" && isPassAdmin)) {
     return {
       success: true,
-      employeeNo: cleanEmpNoInput,
       initialName: initialName.toString().trim().toUpperCase(),
       employeeThai: "ผู้ดูแลระบบ (Admin)",
       employeeEnglish: "Administrator",
@@ -236,7 +235,6 @@ function loginUser(initialName, employeeNo) {
     if (dbInitial === cleanInitialInput && dbEmpNo === cleanEmpNoInput) {
       return {
         success: true,
-        employeeNo: data[i][0],
         initialName: data[i][1],
         employeeThai: data[i][2],
         employeeEnglish: data[i][3],
@@ -247,37 +245,16 @@ function loginUser(initialName, employeeNo) {
     }
   }
   
-  throw new Error("รหัสพนักงาน หรือ Initial Name ไม่ถูกต้อง");
+  throw new Error("Initial Name หรือ Password ไม่ถูกต้อง");
 }
 
 /**
  * 2. FETCH BOOKING SLOTS
  */
-function invalidateBookingsCache(targetTeam, targetMonthIdx, targetYear) {
+function invalidateBookingsCache() {
   try {
     var cache = CacheService.getScriptCache();
-    if (targetTeam && targetYear !== undefined) {
-      var keysToRemove = [
-        "b_" + targetTeam + "_" + targetMonthIdx + "_" + targetYear,
-        "b_" + targetTeam + "_-1_" + targetYear,
-        "b_ALL_-1_" + targetYear
-      ];
-      cache.removeAll(keysToRemove);
-    }
-    var teams = ["A", "B", "C", "D", "E", "X"];
-    var years = [2026, 2027, 2028];
-    var allKeys = [];
-    for (var t = 0; t < teams.length; t++) {
-      for (var y = 0; y < years.length; y++) {
-        allKeys.push("b_" + teams[t] + "_-1_" + years[y]);
-        for (var m = 0; m < 12; m++) {
-          allKeys.push("b_" + teams[t] + "_" + m + "_" + years[y]);
-        }
-      }
-    }
-    for (var i = 0; i < allKeys.length; i += 50) {
-      cache.removeAll(allKeys.slice(i, i + 50));
-    }
+    cache.removeAll(["b_A_0_2027", "b_A_1_2027", "b_A_2_2027", "b_A_-1_2027", "b_B_-1_2027", "b_C_-1_2027", "b_D_-1_2027", "b_E_-1_2027", "b_X_-1_2027"]);
   } catch(e) {}
 }
 
@@ -288,6 +265,18 @@ function fetchBookings(position, team, monthIndex, year) {
   var targetMonthStr = isAllMonths ? "" : monthNames[Math.max(0, Math.min(11, monthIdx))].toUpperCase();
   var targetTeamStr = team ? team.toString().trim().toUpperCase() : "";
 
+  var cacheKey = "b_" + targetTeamStr + "_" + monthIdx + "_" + year;
+  var shouldCache = (targetTeamStr !== "ALL" && targetTeamStr !== "" && monthIdx >= 0);
+
+  if (shouldCache) {
+    try {
+      var cached = CacheService.getScriptCache().get(cacheKey);
+      if (cached) {
+        return JSON.parse(cached);
+      }
+    } catch(e) {}
+  }
+  
   var ss = getSpreadsheet("Vacation Table");
   var sheet = getSheetCaseInsensitive(ss, "Schedule 2027");
   if (!sheet) sheet = getSheetCaseInsensitive(ss, "ตารางการจองที่อยากให้โชว์ใน website");
@@ -341,6 +330,12 @@ function fetchBookings(position, team, monthIndex, year) {
         position: "Operator"
       });
     }
+  }
+
+  if (shouldCache) {
+    try {
+      CacheService.getScriptCache().put(cacheKey, JSON.stringify(slots), 30);
+    } catch(e) {}
   }
 
   return slots;
@@ -423,7 +418,7 @@ function submitBooking(position, team, monthIndex, year, dateRange, concourse, i
 
     sheet.getRange(rowNum, colNum).setValue(initialName);
     SpreadsheetApp.flush();
-    invalidateBookingsCache(targetTeamStr, safeMonthIdx, year);
+    invalidateBookingsCache();
 
     return { success: true };
   } finally {
@@ -556,7 +551,7 @@ function cancelBooking(position, team, monthIndex, year, dateRange, concourse, i
 
     sheet.getRange(rowNum, colNum).setValue("");
     SpreadsheetApp.flush();
-    invalidateBookingsCache(targetTeamStr, safeMonthIdx, year);
+    invalidateBookingsCache();
 
     return { success: true };
   } finally {
@@ -819,7 +814,6 @@ function clearAdminBookings(targetTeam, targetMonth) {
       }
     }
     SpreadsheetApp.flush();
-    invalidateBookingsCache();
     return { success: true, clearedCount: clearedCount };
   } catch (e) {
     return { success: false, error: e.message };
@@ -866,7 +860,6 @@ function clearAllAdminBookings() {
     }
 
     SpreadsheetApp.flush();
-    invalidateBookingsCache();
     return { success: true, count: count };
   } finally {
     if (hasLock) {
@@ -889,7 +882,6 @@ function clearAllTableBookings() {
     if (lastRow >= 2) {
       sheet.getRange(2, 5, lastRow - 1, 2).clearContent();
       SpreadsheetApp.flush();
-      invalidateBookingsCache();
     }
     return { success: true, count: lastRow - 1 };
   } catch (e) {

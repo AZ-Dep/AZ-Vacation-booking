@@ -1,4 +1,4 @@
-﻿<script>
+<script>
 // ==========================================================================
 // AZ Vacation Booking Application - Complete JS Frontend Controller
 // ==========================================================================
@@ -1369,12 +1369,12 @@ function callGasApi(functionName, args = []) {
                 submitBooking: ["position", "team", "monthIndex", "year", "dateRange", "concourse", "initialName", "employeeEnglish", "isBookedByAdmin"],
                 cancelBooking: ["position", "team", "monthIndex", "year", "dateRange", "concourse", "initialName", "rowNum"]
             };
-            const queryObj = { action: functionName, _t: Date.now() };
+            const queryObj = { action: functionName };
             if (paramKeys[functionName]) {
                 paramKeys[functionName].forEach((k, idx) => { queryObj[k] = args[idx]; });
             }
             const query = new URLSearchParams(queryObj).toString();
-            const fetchPromise = fetch(`${GAS_URL}?${query}`, { cache: "no-store" });
+            const fetchPromise = fetch(`${GAS_URL}?${query}`);
 
             fetchPromise
                 .then(res => res.json())
@@ -1565,7 +1565,10 @@ function callGasApi(functionName, args = []) {
             } else if (functionName === "loginUser") {
                 const [initialName, employeeNo] = args;
                 const found = SIM_EMPLOYEES.find(e => e.initialName.toUpperCase() === initialName.toUpperCase() && e.employeeNo === employeeNo);
-                if (found) return resolve(found);
+                if (found) {
+                    const { employeeNo: _empNo, ...safeUser } = found;
+                    return resolve(safeUser);
+                }
                 return reject(new Error("ข้อมูลเข้าสู่ระบบไม่ถูกต้อง"));
             }
         } else {
@@ -1597,7 +1600,6 @@ function performLogin() {
 
     if (isAdminLogin) {
         const adminUserData = {
-            employeeNo: passwordInput,
             initialName: initialInput,
             employeeThai: "ผู้ดูแลระบบ (Admin)",
             employeeEnglish: "Administrator",
@@ -1623,8 +1625,9 @@ function performLogin() {
     );
 
     if (localFound) {
+        const { employeeNo: _empNo, ...safeLocalUser } = localFound;
         setTimeout(() => {
-            sessionStorage.setItem("az_logged_in_user_data", JSON.stringify(localFound));
+            sessionStorage.setItem("az_logged_in_user_data", JSON.stringify(safeLocalUser));
             checkLoginState();
             if (loginBtn) {
                 loginBtn.disabled = false;
@@ -2258,11 +2261,6 @@ function cancelBookingFromDashboardAdmin(btnElement, empTeam, monthYearStr, date
 
     callGasApi("cancelBooking", [posParam, empTeam, monthIndex, yearVal, dateRange, concourse, initParam])
         .then(() => {
-            const mutationKey = getSlotMutationKey(empTeam || (currentUser && currentUser.team) || "A", yearVal, monthIndex, dateRange, concourse);
-            window._recentSlotMutations[mutationKey] = {
-                initialName: "",
-                expiresAt: Date.now() + 25000
-            };
             alert("ยกเลิกการจองของ " + empName + " เรียบร้อยแล้ว");
             notifyDataChanged();
             loadDashboardData();
@@ -2301,11 +2299,6 @@ function cancelBookingFromDashboard(btnElement, monthYearStr, dateRange, concour
 
     callGasApi("cancelBooking", [posParam, currentUser.team, monthIndex, yearVal, dateRange, concourse, initParam])
         .then(() => {
-            const mutationKey = getSlotMutationKey(currentUser.team || "A", yearVal, monthIndex, dateRange, concourse);
-            window._recentSlotMutations[mutationKey] = {
-                initialName: "",
-                expiresAt: Date.now() + 25000
-            };
             alert("ยกเลิกการจองพักร้อนเรียบร้อยแล้ว");
             notifyDataChanged();
             loadDashboardData();
@@ -2325,24 +2318,13 @@ function cancelBookingFromDashboard(btnElement, monthYearStr, dateRange, concour
 }
 
 window._calendarSlotsCache = window._calendarSlotsCache || {};
-window._recentSlotMutations = window._recentSlotMutations || {};
-
-function getSlotMutationKey(team, year, monthIndex, dateRange, concourse) {
-    const cleanDate = dateRange ? dateRange.toString().replace(/[^\d\-]/g, "") : "";
-    const cleanTeam = (team || "").toString().trim().toUpperCase();
-    const cleanConc = (concourse || "").toString().trim().toUpperCase();
-    return `${cleanTeam}_${year}_${monthIndex}_${cleanDate}_${cleanConc}`;
-}
 
 function loadVacationSlots() {
     if (!currentUser) return;
 
     const monthIndex = parseInt(document.getElementById("select-month").value);
     const year = parseInt(document.getElementById("select-year").value);
-    const adminTeamSelect = document.getElementById("calendar-admin-team-select");
-    const isAdminUser = currentUser.position === "Admin" || currentUser.isAdmin === true || currentUser.role === "Admin";
-    const activeTeam = (isAdminUser && adminTeamSelect && adminTeamSelect.value) ? adminTeamSelect.value : (currentUser.team || "A");
-    const cacheKey = `${activeTeam}_${year}_${monthIndex}`;
+    const cacheKey = `${currentUser.team}_${year}_${monthIndex}`;
 
     // Save expected key to avoid race conditions
     const expectedKey = cacheKey;
@@ -2350,20 +2332,18 @@ function loadVacationSlots() {
 
     if (document.getElementById("calendar-title-display")) {
         document.getElementById("calendar-title-display").textContent =
-            `ตารางพักร้อนล่วงหน้า ทีม ${activeTeam} - ${MONTHS_TH[monthIndex]} ${year}`;
+            `ตารางพักร้อนล่วงหน้า ทีม ${currentUser.team} - ${MONTHS_TH[monthIndex]} ${year}`;
     }
 
     const cachedData = window._calendarSlotsCache[cacheKey];
     if (cachedData && Array.isArray(cachedData)) {
         renderSlots(cachedData, monthIndex, year, true);
-    } else if (slotsData && Array.isArray(slotsData) && slotsData.length > 0) {
-        // Keep current view visible smoothly while fetching latest in background
     } else {
         if (document.getElementById("calendar-loading")) document.getElementById("calendar-loading").classList.remove("hidden");
         if (document.getElementById("calendar-content")) document.getElementById("calendar-content").classList.add("hidden");
     }
 
-    callGasApi("fetchBookings", [currentUser.position, activeTeam, monthIndex, year])
+    callGasApi("fetchBookings", [currentUser.position, currentUser.team, monthIndex, year])
         .then((result) => {
             // Discard response if user changed selection during network lag
             if (window._expectedCalendarKey !== expectedKey) {
@@ -2396,27 +2376,6 @@ function loadVacationSlots() {
 function renderSlots(slots, monthIndex, year, preserveSelection = false) {
     if (document.getElementById("calendar-loading")) document.getElementById("calendar-loading").classList.add("hidden");
     if (document.getElementById("calendar-content")) document.getElementById("calendar-content").classList.remove("hidden");
-
-    // Enforce active optimistic mutations to prevent stale server responses from reverting user actions
-    if (window._recentSlotMutations && Array.isArray(slots)) {
-        const now = Date.now();
-        const activeTeam = (currentUser && currentUser.team) || "A";
-        slots.forEach(slot => {
-            const key = getSlotMutationKey(slot.team || activeTeam, slot.year || year, monthIndex, slot.dateRange, slot.concourse);
-            const mutation = window._recentSlotMutations[key];
-            if (mutation) {
-                if (now > mutation.expiresAt) {
-                    delete window._recentSlotMutations[key];
-                } else if (slot.initialName === mutation.initialName) {
-                    // Server has synchronized with user action
-                    delete window._recentSlotMutations[key];
-                } else {
-                    // Server is still stale! Lock to user action
-                    slot.initialName = mutation.initialName;
-                }
-            }
-        });
-    }
 
     slotsData = slots;
     const operatorList = document.getElementById("operator-slots-list");
@@ -2699,30 +2658,8 @@ function submitBookingData() {
             }
             if (document.getElementById("success-message-text")) {
                 document.getElementById("success-message-text").innerHTML =
-                    `ระบบได้บันทึกการจองวันพักร้อนเรียบร้อยแล้ว<br>ชื่อย่อพนักงาน: <strong>${bookingInitial}</strong><br>ช่วงวัน: <strong>${selectedSlot.dateRange}</strong> Concourse ${selectedSlot.concourse}`;
+                    `ระบบได้บันทึกการจองวันพักร้อนแทนพนักงานเรียบร้อยแล้ว<br>ชื่อย่อพนักงาน: <strong>${bookingInitial}</strong><br>ช่วงวัน: <strong>${selectedSlot.dateRange}</strong> Concourse ${selectedSlot.concourse}`;
             }
-
-            // Optimistic UI Update with Mutation Lock
-            const targetYear = selectedSlot.year || parseInt(document.getElementById("select-year").value);
-            const slotTeam = selectedSlot.team || (currentUser && currentUser.team) || "A";
-            const mutationKey = getSlotMutationKey(slotTeam, targetYear, monthIndex, selectedSlot.dateRange, selectedSlot.concourse);
-            window._recentSlotMutations[mutationKey] = {
-                initialName: bookingInitial,
-                expiresAt: Date.now() + 25000
-            };
-
-            if (Array.isArray(slotsData)) {
-                const targetSlot = slotsData.find(s =>
-                    s.dateRange === selectedSlot.dateRange &&
-                    s.concourse === selectedSlot.concourse &&
-                    (!targetYear || s.year == targetYear)
-                );
-                if (targetSlot) {
-                    targetSlot.initialName = bookingInitial;
-                }
-                renderSlots(slotsData, monthIndex, targetYear, true);
-            }
-
             showSuccessPopup();
             notifyDataChanged();
             loadVacationSlots();
@@ -2805,28 +2742,6 @@ function cancelBookingData() {
                 document.getElementById("success-message-text").innerHTML =
                     `ยกเลิกรายการลาพักร้อนช่วงวัน <strong>${dateRange}</strong> เรียบร้อยแล้ว`;
             }
-
-            // Optimistic UI Update with Mutation Lock
-            const targetYear = parseInt(year) || parseInt(document.getElementById("select-year").value);
-            const slotTeam = team || (currentUser && currentUser.team) || "A";
-            const mutationKey = getSlotMutationKey(slotTeam, targetYear, monthIndex, dateRange, concourse);
-            window._recentSlotMutations[mutationKey] = {
-                initialName: "",
-                expiresAt: Date.now() + 25000
-            };
-
-            if (Array.isArray(slotsData)) {
-                const targetSlot = slotsData.find(s =>
-                    s.dateRange === dateRange &&
-                    s.concourse === concourse &&
-                    (!targetYear || s.year == targetYear)
-                );
-                if (targetSlot) {
-                    targetSlot.initialName = "";
-                }
-                renderSlots(slotsData, monthIndex, targetYear, true);
-            }
-
             showSuccessPopup();
             notifyDataChanged();
             loadVacationSlots();
