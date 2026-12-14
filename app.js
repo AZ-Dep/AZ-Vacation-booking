@@ -2097,15 +2097,15 @@ function loadDashboardData(isSilent = false) {
 
             if (tbodyEl) {
                 tbodyEl.innerHTML = allLogs.map(item => `
-                    <tr id="dash-row-${item.id || Math.random().toString(36).substring(7)}" style="border-bottom:1px solid rgba(255,255,255,0.05);transition:opacity 0.3s ease;">
-                        <td style="padding:12px 8px;"><small>${item.timestamp || "-"}</small></td>
-                        <td style="padding:12px 8px;"><strong>${item.dateRange}</strong></td>
-                        <td style="padding:12px 8px;">${item.monthYear}</td>
-                        <td style="padding:12px 8px;"><span>Concourse ${item.concourse || "-"}</span></td>
-                        <td style="padding:12px 8px;"><span>${item.isBookedByAdmin ? "👑 จองโดย Admin" : "👤 จองเอง"}</span></td>
-                        <td style="padding:12px 8px;"><span style="color:#22c55e;">🟢 อนุมัติแล้ว</span></td>
-                        <td style="padding:12px 8px;">
-                            <button class="btn btn-danger btn-sm" style="padding: 4px 10px; font-size: 12px; background:#ef4444; border:none; border-radius:4px; color:#fff; cursor:pointer;" 
+                    <tr id="dash-row-${item.id || Math.random().toString(36).substring(7)}" class="dash-history-row">
+                        <td data-label="วันที่ทำรายการ"><small>${item.timestamp || "-"}</small></td>
+                        <td data-label="ช่วงวันพักร้อน"><strong>${item.dateRange}</strong></td>
+                        <td data-label="เดือน/ปี">${item.monthYear}</td>
+                        <td data-label="Zone"><span>Concourse ${item.concourse || "-"}</span></td>
+                        <td data-label="ประเภทการจอง"><span>${item.isBookedByAdmin ? "👑 จองโดย Admin" : "👤 จองเอง"}</span></td>
+                        <td data-label="สถานะ"><span style="color:#22c55e;">🟢 อนุมัติแล้ว</span></td>
+                        <td class="dash-history-action-cell">
+                            <button class="btn btn-danger btn-sm dash-history-cancel-btn"
                                 onclick="cancelBookingFromDashboard(this, '${item.monthYear}', '${item.dateRange}', '${item.concourse}')">
                                 🗑️ ยกเลิก
                             </button>
